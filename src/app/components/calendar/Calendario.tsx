@@ -40,6 +40,8 @@ export function Calendario() {
     incompleto:{ bg: 'var(--badge-yellow-bg)',       text: 'var(--badge-yellow-text)',     border: 'var(--badge-yellow-text)33' },
     completo:  { bg: 'var(--badge-green-bg)',        text: 'var(--badge-green-text)',      border: 'var(--badge-green-text)33' },
     extra:     { bg: 'var(--badge-blue-bg)',         text: 'var(--badge-blue-text)',       border: 'var(--badge-blue-text)33' },
+    feriado:   { bg: 'var(--badge-gray-bg)',         text: 'var(--badge-gray-text)',       border: 'var(--badge-gray-text)33' },
+    atestado:  { bg: 'var(--badge-gray-bg)',         text: 'var(--badge-gray-text)',       border: 'var(--badge-gray-text)33' },
   }
 
   const summarioDia = diaSelecionado ? summaryMap.get(diaSelecionado) : null
@@ -57,6 +59,7 @@ export function Calendario() {
             { cor: 'var(--badge-yellow-text)', label: 'Incompleto' },
             { cor: 'var(--badge-red-text)',    label: 'Ausente' },
             { cor: 'var(--badge-blue-text)',   label: 'Extra' },
+            { cor: 'var(--badge-gray-text)',   label: 'Feriado/Atestado' },
           ].map(({ cor, label }) => (
             <div key={label} className="flex items-center gap-1">
               <div className="w-2 h-2 rounded-full" style={{ background: cor }} />
@@ -82,7 +85,7 @@ export function Calendario() {
           const isoData = format(dia, 'yyyy-MM-dd')
           const status  = statusDia(isoData, dia)
           const isSelected = diaSelecionado === isoData
-          const ehTurnoEspecial = diasEspeciais.has(isoData)
+          const tipoDoDia = diasEspeciais.get(isoData)
           const cor = corStatus[status]
 
           return (
@@ -98,8 +101,13 @@ export function Calendario() {
                 cursor: status === 'fds' ? 'default' : 'pointer',
               }}>
               {format(dia, 'd')}
-              {ehTurnoEspecial && (
+              {tipoDoDia === 'auditorio' && (
                 <Clock size={10} className="absolute top-0.5 right-0.5" style={{ color: cor.text, opacity: 0.8 }} />
+              )}
+              {(tipoDoDia === 'feriado' || tipoDoDia === 'atestado') && (
+                <span className="absolute top-0.5 right-1 text-[9px] font-bold" style={{ color: cor.text, opacity: 0.8 }}>
+                  {tipoDoDia === 'feriado' ? 'F' : 'A'}
+                </span>
               )}
             </button>
           )
@@ -133,7 +141,11 @@ export function Calendario() {
             }}
           />
 
-          {summarioDia ? (
+          {summarioDia && summarioDia.marcacoes.length === 0 && (summarioDia.status === 'feriado' || summarioDia.status === 'atestado') ? (
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+              {summarioDia.status === 'feriado' ? 'Feriado — nenhuma marcação esperada.' : 'Atestado — nenhuma marcação esperada.'}
+            </p>
+          ) : summarioDia ? (
             <div className="space-y-2">
               {summarioDia.marcacoes.map((m) => (
                 <div key={m.id} className="flex items-center justify-between rounded-xl px-3 py-2"
@@ -181,11 +193,16 @@ export function Calendario() {
 // ─── Seletor de jornada do dia ────────────────────────────────────────────────
 // Padrão = sem marcação (remove o registro de turno especial, se houver).
 // Auditório = 13h-17h e 19h-22h, com a mesma tolerância de ±5min do padrão.
-// Livre = isenção total (banco/extra/intrajornada/déficit zerados).
+// Livre = isenção total (banco/extra/intrajornada/déficit zerados), mas
+//         ainda soa como dia útil pendente se não houver marcação.
+// Feriado/Atestado = isenção total + o dia não conta como pendência nem
+//                    entra no total de dias úteis do período.
 const OPCOES_TURNO: { tipo: TipoTurno | null; label: string; descricao: string }[] = [
   { tipo: null,          label: 'Padrão',    descricao: '08h-12h e 14h-18h' },
   { tipo: 'auditorio',   label: 'Auditório', descricao: '13h-17h e 19h-22h' },
   { tipo: 'livre',       label: 'Livre',     descricao: 'sem cálculo de banco/extra' },
+  { tipo: 'feriado',     label: 'Feriado',   descricao: 'não entra no total de dias úteis' },
+  { tipo: 'atestado',    label: 'Atestado',  descricao: 'não entra no total de dias úteis' },
 ]
 
 function TurnoSeletor({ tipoAtual, disabled, onEscolher }: {

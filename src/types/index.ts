@@ -41,7 +41,10 @@ export type OrigemMarcacao = 'ocr' | 'upload' | 'manual'
 // 'livre'     — isenção total: nada é contado (banco/extra/intrajornada/déficit)
 // 'auditorio' — segundo horário de referência (13h-17h e 19h-22h) com
 //               tolerância própria, usado nos dias de evento no auditório
-export type TipoTurno = 'livre' | 'auditorio'
+// 'feriado'   — feriado: nenhuma marcação é esperada, dia não conta como
+//               pendência nem entra no total de dias úteis do período
+// 'atestado'  — afastamento por atestado médico: mesmo tratamento do feriado
+export type TipoTurno = 'livre' | 'auditorio' | 'feriado' | 'atestado'
 
 // ─── Resumo diário calculado ─────────────────────────────────────────────────
 export interface DailySummary {
@@ -67,7 +70,7 @@ export interface SpecialShiftDay {
   criado_at: string
 }
 
-export type StatusDia = 'completo' | 'incompleto' | 'ausente' | 'feriado' | 'fim_semana'
+export type StatusDia = 'completo' | 'incompleto' | 'ausente' | 'feriado' | 'atestado' | 'fim_semana'
 
 // ─── Registro de hora extra ──────────────────────────────────────────────────
 export interface OvertimeRecord {

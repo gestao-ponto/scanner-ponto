@@ -87,6 +87,7 @@ export const useRecordsStore = create<RecordsState>((set, get) => ({
     const { records, diasEspeciais } = get()
     const agrupado = agruparPorDia(records)
     const summaries: DailySummary[] = []
+    const userId = records[0]?.user_id ?? ''
 
     agrupado.forEach((recs, data) => {
       const resumo = calcularResumoDiario(recs, diasEspeciais.get(data))
@@ -95,6 +96,20 @@ export const useRecordsStore = create<RecordsState>((set, get) => ({
         user_id: recs[0]?.user_id ?? '',
         ...resumo,
       })
+    })
+
+    // Feriado/atestado sem nenhuma marcação não geram grupo em `agrupado`
+    // (não há WorkRecord nenhum pra agrupar) — sem isso, o dia continuaria
+    // aparecendo como "ausente" mesmo marcado, porque o Calendário só sabe
+    // o status de um dia através de `summaries`.
+    diasEspeciais.forEach((tipo, data) => {
+      if ((tipo === 'feriado' || tipo === 'atestado') && !agrupado.has(data)) {
+        summaries.push({
+          id: `summary-${data}`,
+          user_id: userId,
+          ...calcularResumoDiario([], tipo, data),
+        })
+      }
     })
 
     set({ summaries: summaries.sort((a, b) => a.data.localeCompare(b.data)) })

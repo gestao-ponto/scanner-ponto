@@ -179,6 +179,41 @@ describe('Turno especial — auditório (13h-17h e 19h-22h)', () => {
   })
 })
 
+// ─── Feriado / Atestado ─────────────────────────────────────────────────────────
+
+describe('Feriado e atestado', () => {
+  it('feriado sem nenhuma marcação → status "feriado", não "ausente"', () => {
+    const r1 = calcularResumoDiario([], 'feriado', '2026-11-20')
+    expect(r1.status).toBe('feriado')
+    expect(r1.data).toBe('2026-11-20')
+    expect(r1.banco_horas).toBe(0)
+    expect(r1.hora_extra).toBe(0)
+    expect(r1.horas_a_pagar).toBe(0)
+  })
+
+  it('atestado sem nenhuma marcação → status "atestado", não "ausente"', () => {
+    const r1 = calcularResumoDiario([], 'atestado', '2026-11-21')
+    expect(r1.status).toBe('atestado')
+    expect(r1.horas_a_pagar).toBe(0)
+  })
+
+  it('atestado com marcação parcial (saiu de atestado no meio do dia) → status continua "atestado"', () => {
+    const r1 = calcularResumoDiario(
+      [r('08:00', 1), r('10:00', 2), r('14:00', 3), r('18:00', 4)],
+      'atestado'
+    )
+    expect(r1.status).toBe('atestado')
+    expect(r1.banco_horas).toBe(0)
+    expect(r1.hora_extra).toBe(0)
+    expect(r1.horas_trabalhadas).toBeGreaterThan(0)
+  })
+
+  it('sem tipo nenhum (dia normal) e 0 marcações → continua "ausente"', () => {
+    const r1 = calcularResumoDiario([])
+    expect(r1.status).toBe('ausente')
+  })
+})
+
 // ─── Hora extra ───────────────────────────────────────────────────────────────
 
 describe('Hora extra (após 20:05)', () => {

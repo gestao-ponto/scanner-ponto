@@ -12,7 +12,17 @@ export function Dashboard() {
   const { setNavigateTo } = useUIStore()
 
   const totais        = useMemo(() => calcularTotaisPeriodo(summaries), [summaries])
-  const diasUteis     = useMemo(() => getDiasUteisNoPeriodo(periodo).length, [periodo])
+  // Feriado/atestado não contam como dia útil pendente de ponto — reduz o
+  // denominador, senão o progresso nunca bateria 100% num período com um
+  // feriado no meio.
+  const diasNaoUteis  = useMemo(
+    () => summaries.filter((s) => s.status === 'feriado' || s.status === 'atestado').length,
+    [summaries]
+  )
+  const diasUteis     = useMemo(
+    () => Math.max(0, getDiasUteisNoPeriodo(periodo).length - diasNaoUteis),
+    [periodo, diasNaoUteis]
+  )
   const diasCompletos = summaries.filter((s) => s.status === 'completo').length
   const progresso     = diasUteis > 0 ? (diasCompletos / diasUteis) * 100 : 0
   const prontoParaFechar = periodoReadyToClose(periodo)

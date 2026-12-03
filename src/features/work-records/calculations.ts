@@ -1,4 +1,4 @@
-import type { WorkRecord, DailySummary, TipoMarcacao, TipoTurno } from '@/types'
+import type { WorkRecord, DailySummary, TipoMarcacao, TipoTurno, StatusDia } from '@/types'
 import { horaParaMinutos } from '@/utils/timeUtils'
 
 // ─── Tolerância: ±5 minutos em cada ponto de qualquer jornada ────────────────
@@ -49,10 +49,21 @@ const JORNADA_AUDITORIO = criarJornada(
   horaParaMinutos('19:00'), horaParaMinutos('22:00')
 )
 
+// 'livre'/'feriado'/'atestado' isentam o dia de qualquer cálculo de
+// banco/extra/intrajornada/déficit — a diferença entre eles é só o status
+// exibido (ver STATUS_FIXO_POR_TIPO logo abaixo).
 function jornadaDoTipoTurno(tipoTurno?: TipoTurno): Jornada | null {
-  if (tipoTurno === 'livre') return null        // isento — nenhuma jornada se aplica
   if (tipoTurno === 'auditorio') return JORNADA_AUDITORIO
+  if (tipoTurno === 'livre' || tipoTurno === 'feriado' || tipoTurno === 'atestado') return null
   return JORNADA_PADRAO
+}
+
+// Feriado/atestado têm status fixo — mesmo sem nenhuma marcação, o dia não
+// deve aparecer como "ausente"/"incompleto" (isso soa como pendência de
+// ponto, quando na verdade não havia expediente esperado naquele dia).
+const STATUS_FIXO_POR_TIPO: Partial<Record<TipoTurno, StatusDia>> = {
+  feriado: 'feriado',
+  atestado: 'atestado',
 }
 
 // "Encaixa" um horário no ponto da jornada mais próximo se estiver dentro da
@@ -184,12 +195,18 @@ function calcularHorasAPagarDoDia(marcacoes: number[], jornada: Jornada | null):
 //   'auditorio'       → jornada do auditório (13h-17h/19h-22h), tolerância própria
 //   'livre'           → isenção total: nada é contado como banco/extra/
 //                        intrajornada/déficit (turno combinado sem horário fixo)
+//   'feriado'/'atestado' → isenção total + status fixo (não soa como pendência)
 // As horas trabalhadas continuam sendo somadas normalmente em qualquer caso.
+// `dataDoDiaVazio`: só é usado quando `records` está vazio (dia de feriado/
+// atestado sem nenhuma marcação) — é a única forma de saber de qual dia é
+// o resumo, já que não há nenhum WorkRecord pra ler o campo `data`.
 export function calcularResumoDiario(
   records: WorkRecord[],
-  tipoTurno?: TipoTurno
+  tipoTurno?: TipoTurno,
+  dataDoDiaVazio?: string
 ): Omit<DailySummary, 'id' | 'user_id'> {
   const jornada = jornadaDoTipoTurno(tipoTurno)
+  const statusFixo = tipoTurno ? STATUS_FIXO_POR_TIPO[tipoTurno] : undefined
   const ordenados = [...records].sort((a, b) => a.hora.localeCompare(b.hora))
   const marcacoes = ordenados.map((r) => horaParaMinutos(r.hora))
 
@@ -200,13 +217,13 @@ export function calcularResumoDiario(
 
   if (marcacoes.length < 2) {
     return {
-      data: records[0]?.data ?? '',
+      data: records[0]?.data ?? dataDoDiaVazio ?? '',
       horas_trabalhadas: 0,
       banco_horas: 0,
       hora_extra: 0,
       intrajornada: 0,
       horas_a_pagar: calcularHorasAPagarDoDia(marcacoes, jornada),
-      status: marcacoes.length === 1 ? 'incompleto' : 'ausente',
+      status: statusFixo ?? (marcacoes.length === 1 ? 'incompleto' : 'ausente'),
       marcacoes: ordenados,
       tipo_turno: tipoTurno,
     }
@@ -272,7 +289,7 @@ export function calcularResumoDiario(
     hora_extra: horaExtra,
     intrajornada,
     horas_a_pagar: calcularHorasAPagarDoDia(marcacoes, jornada),
-    status: (bancoHoras > 0 || horaExtra > 0) ? 'completo' : status,
+    status: statusFixo ?? ((bancoHoras > 0 || horaExtra > 0) ? 'completo' : status),
     marcacoes: ordenados,
     tipo_turno: tipoTurno,
   }
