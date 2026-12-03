@@ -37,6 +37,12 @@ export type TipoMarcacao =
 
 export type OrigemMarcacao = 'ocr' | 'upload' | 'manual'
 
+// ─── Tipo de turno especial ───────────────────────────────────────────────────
+// 'livre'     — isenção total: nada é contado (banco/extra/intrajornada/déficit)
+// 'auditorio' — segundo horário de referência (13h-17h e 19h-22h) com
+//               tolerância própria, usado nos dias de evento no auditório
+export type TipoTurno = 'livre' | 'auditorio'
+
 // ─── Resumo diário calculado ─────────────────────────────────────────────────
 export interface DailySummary {
   id: string
@@ -49,7 +55,7 @@ export interface DailySummary {
   horas_a_pagar: number       // em minutos ausentes dentro do expediente padrão
   status: StatusDia
   marcacoes: WorkRecord[]
-  turno_especial?: boolean    // jornada padrão não se aplica neste dia
+  tipo_turno?: TipoTurno      // jornada padrão não se aplica neste dia
 }
 
 // ─── Dia marcado como turno especial (jornada fora do padrão) ───────────────
@@ -57,6 +63,7 @@ export interface SpecialShiftDay {
   id: string
   user_id: string
   data: string        // YYYY-MM-DD
+  tipo: TipoTurno
   criado_at: string
 }
 

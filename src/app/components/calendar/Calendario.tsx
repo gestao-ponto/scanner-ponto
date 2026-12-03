@@ -3,7 +3,7 @@ import { format, eachDayOfInterval, getDay, isWeekend } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { X, Clock } from 'lucide-react'
 import { useRecords } from '@/features/work-records/useRecords'
-import type { DailySummary } from '@/types'
+import type { DailySummary, TipoTurno } from '@/types'
 import { formatDataLonga, minutosParaLabel } from '@/utils/dateUtils'
 
 const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
@@ -119,36 +119,19 @@ export function Calendario() {
             {formatDataLonga(diaSelecionado)}
           </p>
 
-          <button
+          <TurnoSeletor
+            tipoAtual={diasEspeciais.get(diaSelecionado)}
             disabled={alterandoTurno}
-            onClick={async () => {
+            onEscolher={async (tipo) => {
               setAlterandoTurno(true)
               try {
-                if (diasEspeciais.has(diaSelecionado)) {
-                  await desmarcarTurnoEspecial(diaSelecionado)
-                } else {
-                  await marcarTurnoEspecial(diaSelecionado)
-                }
+                if (tipo === null) await desmarcarTurnoEspecial(diaSelecionado)
+                else await marcarTurnoEspecial(diaSelecionado, tipo)
               } finally {
                 setAlterandoTurno(false)
               }
             }}
-            className="text-xs flex items-center gap-1 mb-3 px-2 py-1 rounded-lg transition-colors disabled:opacity-50"
-            style={{
-              background: diasEspeciais.has(diaSelecionado) ? 'var(--badge-blue-bg)' : 'var(--bg-overlay)',
-              color: diasEspeciais.has(diaSelecionado) ? 'var(--badge-blue-text)' : 'var(--text-muted)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            <Clock size={12} />
-            {diasEspeciais.has(diaSelecionado) ? 'Turno especial — toque para desmarcar' : 'Marcar como turno especial'}
-          </button>
-
-          {diasEspeciais.has(diaSelecionado) && (
-            <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-              Jornada padrão (banco/hora extra) não é aplicada neste dia.
-            </p>
-          )}
+          />
 
           {summarioDia ? (
             <div className="space-y-2">
@@ -190,6 +173,55 @@ export function Calendario() {
             </p>
           )}
         </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Seletor de jornada do dia ────────────────────────────────────────────────
+// Padrão = sem marcação (remove o registro de turno especial, se houver).
+// Auditório = 13h-17h e 19h-22h, com a mesma tolerância de ±5min do padrão.
+// Livre = isenção total (banco/extra/intrajornada/déficit zerados).
+const OPCOES_TURNO: { tipo: TipoTurno | null; label: string; descricao: string }[] = [
+  { tipo: null,          label: 'Padrão',    descricao: '08h-12h e 14h-18h' },
+  { tipo: 'auditorio',   label: 'Auditório', descricao: '13h-17h e 19h-22h' },
+  { tipo: 'livre',       label: 'Livre',     descricao: 'sem cálculo de banco/extra' },
+]
+
+function TurnoSeletor({ tipoAtual, disabled, onEscolher }: {
+  tipoAtual: TipoTurno | undefined
+  disabled: boolean
+  onEscolher: (tipo: TipoTurno | null) => void
+}) {
+  const atual = tipoAtual ?? null
+  return (
+    <div className="mb-3">
+      <p className="text-xs mb-1.5" style={{ color: 'var(--text-muted)' }}>Jornada do dia</p>
+      <div className="flex gap-1.5 flex-wrap">
+        {OPCOES_TURNO.map(({ tipo, label }) => {
+          const selecionado = tipo === atual
+          return (
+            <button
+              key={label}
+              disabled={disabled}
+              onClick={() => onEscolher(tipo)}
+              className="text-xs flex items-center gap-1 px-2.5 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+              style={{
+                background: selecionado ? 'var(--badge-blue-bg)' : 'var(--bg-overlay)',
+                color: selecionado ? 'var(--badge-blue-text)' : 'var(--text-muted)',
+                border: `1px solid ${selecionado ? 'var(--badge-blue-text)55' : 'var(--border)'}`,
+              }}
+            >
+              {tipo && <Clock size={11} />}
+              {label}
+            </button>
+          )
+        })}
+      </div>
+      {atual && (
+        <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
+          {OPCOES_TURNO.find((o) => o.tipo === atual)?.descricao}
+        </p>
       )}
     </div>
   )

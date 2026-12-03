@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb'
-import type { WorkRecord, PendingSync } from '@/types'
+import type { WorkRecord, PendingSync, TipoTurno } from '@/types'
 
 const DB_NAME = 'scanner-ponto-db'
 const DB_VERSION = 2
@@ -133,9 +133,9 @@ export async function getCachedProfile(): Promise<unknown | null> {
 }
 // ─── Dias de turno especial ───────────────────────────────────────────────────
 
-export async function saveTurnoEspecialLocal(data: string, id: string): Promise<void> {
+export async function saveTurnoEspecialLocal(data: string, id: string, tipo: TipoTurno): Promise<void> {
   const database = await getDB()
-  await database.put('special_shift_days', { data, id })
+  await database.put('special_shift_days', { data, id, tipo })
 }
 
 export async function removeTurnoEspecialLocal(data: string): Promise<void> {
@@ -149,15 +149,15 @@ export async function getTurnoEspecialIdLocal(data: string): Promise<string | nu
   return registro?.id ?? null
 }
 
-export async function getTurnoEspecialPorPeriodo(inicio: string, fim: string): Promise<string[]> {
+export async function getTurnoEspecialPorPeriodo(inicio: string, fim: string): Promise<{ data: string; tipo: TipoTurno }[]> {
   const database = await getDB()
   const all = await database.getAll('special_shift_days')
   return all
-    .map((r: { data: string }) => r.data)
-    .filter((data: string) => data >= inicio && data <= fim)
+    .filter((r: { data: string }) => r.data >= inicio && r.data <= fim)
+    .map((r: { data: string; tipo: TipoTurno }) => ({ data: r.data, tipo: r.tipo }))
 }
 
-export async function upsertTurnoEspecialLocal(dias: { data: string; id: string }[]): Promise<void> {
+export async function upsertTurnoEspecialLocal(dias: { data: string; id: string; tipo: TipoTurno }[]): Promise<void> {
   const database = await getDB()
   const tx = database.transaction('special_shift_days', 'readwrite')
   await Promise.all([

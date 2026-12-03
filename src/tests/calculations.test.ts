@@ -107,7 +107,7 @@ describe('Banco de horas (18:06 – 20:05)', () => {
 
 // ─── Turno especial ───────────────────────────────────────────────────────────
 
-describe('Turno especial (jornada padrão não se aplica)', () => {
+describe('Turno especial — livre (jornada padrão não se aplica)', () => {
   it('saída 22:00 num dia normal → banco/extra conforme jornada padrão', () => {
     const r1 = calcularResumoDiario([
       r('08:00', 1), r('12:00', 2), r('18:00', 3), r('22:00', 4),
@@ -115,20 +115,67 @@ describe('Turno especial (jornada padrão não se aplica)', () => {
     expect(r1.hora_extra).toBeGreaterThan(0)
   })
 
-  it('mesmo dia marcado como turno especial → sem banco/extra/intrajornada', () => {
+  it('mesmo dia marcado como turno livre → sem banco/extra/intrajornada', () => {
     const r1 = calcularResumoDiario(
       [r('08:00', 1), r('12:00', 2), r('18:00', 3), r('22:00', 4)],
-      true
+      'livre'
     )
     expect(r1.banco_horas).toBe(0)
     expect(r1.hora_extra).toBe(0)
     expect(r1.intrajornada).toBe(0)
-    expect(r1.turno_especial).toBe(true)
+    expect(r1.tipo_turno).toBe('livre')
   })
 
-  it('turno especial ainda soma horas trabalhadas normalmente', () => {
-    const r1 = calcularResumoDiario([r('08:00', 1), r('12:00', 2)], true)
+  it('turno livre ainda soma horas trabalhadas normalmente', () => {
+    const r1 = calcularResumoDiario([r('08:00', 1), r('12:00', 2)], 'livre')
     expect(r1.horas_trabalhadas).toBe(240)
+  })
+})
+
+// ─── Turno especial — auditório ────────────────────────────────────────────────
+
+describe('Turno especial — auditório (13h-17h e 19h-22h)', () => {
+  it('jornada completa e pontual → sem banco/extra/déficit', () => {
+    const r1 = calcularResumoDiario(
+      [r('13:00', 1), r('17:00', 2), r('19:00', 3), r('22:00', 4)],
+      'auditorio'
+    )
+    expect(r1.banco_horas).toBe(0)
+    expect(r1.hora_extra).toBe(0)
+    expect(r1.horas_a_pagar).toBe(0)
+    expect(r1.horas_trabalhadas).toBe(420) // 4h + 3h = 7h
+    expect(r1.tipo_turno).toBe('auditorio')
+  })
+
+  it('os mesmos horários avaliados pela jornada padrão dariam banco/extra', () => {
+    const r1 = calcularResumoDiario([
+      r('13:00', 1), r('17:00', 2), r('19:00', 3), r('22:00', 4),
+    ])
+    expect(r1.banco_horas).toBeGreaterThan(0)
+  })
+
+  it('saiu 30min depois (22:30) → 30min de banco no turno auditório', () => {
+    const r1 = calcularResumoDiario(
+      [r('13:00', 1), r('17:00', 2), r('19:00', 3), r('22:30', 4)],
+      'auditorio'
+    )
+    expect(r1.banco_horas).toBe(25) // 22:30 - 22:05 (tolerância) = 25min
+  })
+
+  it('chegou às 13:04 (dentro da tolerância) → sem déficit', () => {
+    const r1 = calcularResumoDiario(
+      [r('13:04', 1), r('17:00', 2), r('19:00', 3), r('22:00', 4)],
+      'auditorio'
+    )
+    expect(r1.horas_a_pagar).toBe(0)
+  })
+
+  it('saiu às 21:30 (30min antes) → 30min a pagar', () => {
+    const r1 = calcularResumoDiario(
+      [r('13:00', 1), r('17:00', 2), r('19:00', 3), r('21:30', 4)],
+      'auditorio'
+    )
+    expect(r1.horas_a_pagar).toBe(30)
   })
 })
 
@@ -268,8 +315,8 @@ describe('Horas a pagar', () => {
     expect(r1.horas_a_pagar).toBe(480)
   })
 
-  it('turno especial → 0 a pagar mesmo com jornada bem diferente', () => {
-    const r1 = calcularResumoDiario([r('08:00', 1), r('12:00', 2)], true)
+  it('turno livre → 0 a pagar mesmo com jornada bem diferente', () => {
+    const r1 = calcularResumoDiario([r('08:00', 1), r('12:00', 2)], 'livre')
     expect(r1.horas_a_pagar).toBe(0)
   })
 })

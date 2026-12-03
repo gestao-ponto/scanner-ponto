@@ -9,7 +9,7 @@ import {
   desmarcarTurnoEspecial as desmarcarTurnoEspecialService,
   getTurnoEspecialPeriodo,
 } from '@/features/work-records/turnoEspecialService'
-import type { OrigemMarcacao } from '@/types'
+import type { OrigemMarcacao, TipoTurno } from '@/types'
 
 export function useRecords() {
   const { userId } = useAuthStore()
@@ -72,7 +72,7 @@ export function useRecords() {
       ])
 
       const recordsDia = agrupado.get(data) ?? []
-      const resumo = calcularResumoDiario(recordsDia, diasEspeciais.has(data))
+      const resumo = calcularResumoDiario(recordsDia, diasEspeciais.get(data))
 
       if (precisaAutorizacao(resumo) && !diasIgnorados.includes(data)) {
         const horario = calcularHorarioAutorizacao(recordsDia)
@@ -103,12 +103,14 @@ export function useRecords() {
     [userId, removeRecord]
   )
 
-  // Marcar/desmarcar turno especial (jornada padrão não se aplica no dia)
+  // Marcar/trocar/desmarcar turno especial no dia (jornada diferente da padrão)
   const marcarTurnoEspecial = useCallback(
-    async (data: string) => {
+    async (data: string, tipo: TipoTurno) => {
       if (!userId) return
-      await marcarTurnoEspecialService(userId, data)
-      setDiasEspeciais(new Set([...diasEspeciais, data]))
+      await marcarTurnoEspecialService(userId, data, tipo)
+      const novo = new Map(diasEspeciais)
+      novo.set(data, tipo)
+      setDiasEspeciais(novo)
     },
     [userId, diasEspeciais, setDiasEspeciais]
   )
@@ -117,7 +119,7 @@ export function useRecords() {
     async (data: string) => {
       if (!userId) return
       await desmarcarTurnoEspecialService(userId, data)
-      const novo = new Set(diasEspeciais)
+      const novo = new Map(diasEspeciais)
       novo.delete(data)
       setDiasEspeciais(novo)
     },

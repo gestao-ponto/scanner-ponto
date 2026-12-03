@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import type { Profile, WorkRecord, DailySummary, Periodo } from '@/types'
+import type { Profile, WorkRecord, DailySummary, Periodo, TipoTurno } from '@/types'
 import { getPeriodoAtual } from '@/utils/dateUtils'
 import { calcularResumoDiario, agruparPorDia, calcularTotaisPeriodo } from '@/features/work-records/calculations'
 
@@ -36,14 +36,14 @@ interface RecordsState {
   periodo: Periodo
   isLoading: boolean
   lastSync: string | null
-  diasEspeciais: Set<string>
+  diasEspeciais: Map<string, TipoTurno>
   setRecords: (records: WorkRecord[]) => void
   addRecord: (record: WorkRecord) => void
   removeRecord: (id: string) => void
   setPeriodo: (p: Periodo) => void
   setLoading: (v: boolean) => void
   setLastSync: (t: string) => void
-  setDiasEspeciais: (dias: Set<string>) => void
+  setDiasEspeciais: (dias: Map<string, TipoTurno>) => void
   recalcularSummaries: () => void
 }
 
@@ -53,7 +53,7 @@ export const useRecordsStore = create<RecordsState>((set, get) => ({
   periodo: getPeriodoAtual(),
   isLoading: false,
   lastSync: null,
-  diasEspeciais: new Set(),
+  diasEspeciais: new Map(),
 
   setRecords: (records) => {
     set({ records })
@@ -89,7 +89,7 @@ export const useRecordsStore = create<RecordsState>((set, get) => ({
     const summaries: DailySummary[] = []
 
     agrupado.forEach((recs, data) => {
-      const resumo = calcularResumoDiario(recs, diasEspeciais.has(data))
+      const resumo = calcularResumoDiario(recs, diasEspeciais.get(data))
       summaries.push({
         id: `summary-${data}`,
         user_id: recs[0]?.user_id ?? '',

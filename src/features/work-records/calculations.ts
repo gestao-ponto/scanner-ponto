@@ -1,41 +1,70 @@
-import type { WorkRecord, DailySummary, TipoMarcacao } from '@/types'
+import type { WorkRecord, DailySummary, TipoMarcacao, TipoTurno } from '@/types'
 import { horaParaMinutos } from '@/utils/timeUtils'
 
-// ─── Jornada padrão (em minutos desde meia-noite) ─────────────────────────────
-const ENTRADA        = horaParaMinutos('08:00')  // 480
-const SAIDA_ALMOCO   = horaParaMinutos('12:00')  // 720
-const RETORNO_ALMOCO = horaParaMinutos('14:00')  // 840
-const SAIDA_NORMAL   = horaParaMinutos('18:00')  // 1080
-const LIMITE_BANCO   = horaParaMinutos('20:00')  // 1200  após isso = hora extra
-
-// ─── Tolerância: ±5 minutos em cada ponto da jornada ─────────────────────────
+// ─── Tolerância: ±5 minutos em cada ponto de qualquer jornada ────────────────
 const TOL = 5
 
-// Limites com tolerância aplicada
-const ENTRADA_MIN        = ENTRADA        - TOL  // 07:55
-const ENTRADA_MAX        = ENTRADA        + TOL  // 08:05
-const SAIDA_ALMOCO_MIN   = SAIDA_ALMOCO   - TOL  // 11:55
-const SAIDA_ALMOCO_MAX   = SAIDA_ALMOCO   + TOL  // 12:05
-const RETORNO_ALMOCO_MIN = RETORNO_ALMOCO - TOL  // 13:55
-const RETORNO_ALMOCO_MAX = RETORNO_ALMOCO + TOL  // 14:05
-const SAIDA_NORMAL_MIN   = SAIDA_NORMAL   - TOL  // 17:55
-const SAIDA_NORMAL_MAX   = SAIDA_NORMAL   + TOL  // 18:05
+// ─── Jornada: os 4 horários de referência de um turno + limites derivados ───
+// Duas jornadas existem hoje: a padrão (08h-12h/14h-18h) e a do auditório
+// (13h-17h/19h-22h, usada nos dias de evento, por pedido do usuário — ver
+// marcação de turno especial no Calendário). Toda a lógica de banco/hora-
+// extra/intrajornada/déficit é escrita contra uma Jornada genérica, nunca
+// contra os horários padrão hardcoded, pra funcionar com qualquer uma delas.
+interface Jornada {
+  entrada: number         // início do expediente
+  saidaIntervalo: number  // início do intervalo (almoço/jantar)
+  retornoIntervalo: number// fim do intervalo
+  saidaFinal: number      // fim do expediente
+  entradaMin: number; entradaMax: number
+  saidaIntervaloMin: number; saidaIntervaloMax: number
+  retornoIntervaloMin: number; retornoIntervaloMax: number
+  saidaFinalMin: number; saidaFinalMax: number
+  inicioBanco: number     // a partir daqui conta banco de horas
+  inicioExtra: number     // a partir daqui (banco já no teto de 2h) conta hora extra
+}
 
-// Banco começa após 18:05 (fora da tolerância de saída)
-const INICIO_BANCO = SAIDA_NORMAL_MAX  // 18:05
-// Hora extra começa após 20:05 (tolerância no limite do banco)
-const INICIO_EXTRA = LIMITE_BANCO + TOL  // 20:05
+function criarJornada(entrada: number, saidaIntervalo: number, retornoIntervalo: number, saidaFinal: number): Jornada {
+  const saidaFinalMax = saidaFinal + TOL
+  return {
+    entrada, saidaIntervalo, retornoIntervalo, saidaFinal,
+    entradaMin: entrada - TOL, entradaMax: entrada + TOL,
+    saidaIntervaloMin: saidaIntervalo - TOL, saidaIntervaloMax: saidaIntervalo + TOL,
+    retornoIntervaloMin: retornoIntervalo - TOL, retornoIntervaloMax: retornoIntervalo + TOL,
+    saidaFinalMin: saidaFinal - TOL, saidaFinalMax,
+    inicioBanco: saidaFinalMax,            // ex.: 18:05
+    inicioExtra: saidaFinal + 120 + TOL,   // 2h de banco + tolerância, ex.: 20:05
+  }
+}
 
-// "Encaixa" um horário no ponto padrão mais próximo se estiver dentro da
+// Jornada padrão: 08:00-12:00 e 14:00-18:00
+const JORNADA_PADRAO = criarJornada(
+  horaParaMinutos('08:00'), horaParaMinutos('12:00'),
+  horaParaMinutos('14:00'), horaParaMinutos('18:00')
+)
+
+// Jornada do auditório: 13:00-17:00 e 19:00-22:00 (7h — confirmado com o
+// usuário que a carga desse turno é mesmo 7h, não 8h)
+const JORNADA_AUDITORIO = criarJornada(
+  horaParaMinutos('13:00'), horaParaMinutos('17:00'),
+  horaParaMinutos('19:00'), horaParaMinutos('22:00')
+)
+
+function jornadaDoTipoTurno(tipoTurno?: TipoTurno): Jornada | null {
+  if (tipoTurno === 'livre') return null        // isento — nenhuma jornada se aplica
+  if (tipoTurno === 'auditorio') return JORNADA_AUDITORIO
+  return JORNADA_PADRAO
+}
+
+// "Encaixa" um horário no ponto da jornada mais próximo se estiver dentro da
 // banda de ±5min dele — usado pra não cobrar déficit de alguém que bateu
 // o ponto 1-5min antes/depois do horário certo (mesma tolerância aplicada
-// em todo o resto do app). As quatro bandas não se sobrepõem entre si, então
-// isso é seguro de aplicar em qualquer horário de entrada ou saída.
-function encaixarNaTolerancia(minuto: number): number {
-  if (minuto >= ENTRADA_MIN        && minuto <= ENTRADA_MAX)        return ENTRADA
-  if (minuto >= SAIDA_ALMOCO_MIN   && minuto <= SAIDA_ALMOCO_MAX)   return SAIDA_ALMOCO
-  if (minuto >= RETORNO_ALMOCO_MIN && minuto <= RETORNO_ALMOCO_MAX) return RETORNO_ALMOCO
-  if (minuto >= SAIDA_NORMAL_MIN   && minuto <= SAIDA_NORMAL_MAX)   return SAIDA_NORMAL
+// em todo o resto do app). As quatro bandas de uma jornada não se sobrepõem
+// entre si, então isso é seguro de aplicar em qualquer horário de entrada ou saída.
+function encaixarNaTolerancia(minuto: number, jornada: Jornada): number {
+  if (minuto >= jornada.entradaMin         && minuto <= jornada.entradaMax)         return jornada.entrada
+  if (minuto >= jornada.saidaIntervaloMin  && minuto <= jornada.saidaIntervaloMax)  return jornada.saidaIntervalo
+  if (minuto >= jornada.retornoIntervaloMin && minuto <= jornada.retornoIntervaloMax) return jornada.retornoIntervalo
+  if (minuto >= jornada.saidaFinalMin      && minuto <= jornada.saidaFinalMax)      return jornada.saidaFinal
   return minuto
 }
 
@@ -64,16 +93,23 @@ const TIPOS_ORDEM: TipoMarcacao[] = [
 //   > 18:05      → entrada_noite / saida_noite (por paridade)
 //   12:06–13:54  → fallback posicional (intervalo de almoço — horário incomum)
 //
+// Classificação de tipo (entrada_manha/saida_tarde/...) é só um rótulo
+// cosmético pra exibição (Registros/Calendário) — o cálculo de horas nunca
+// usa esse campo, só a posição dos horários (ver calcularResumoDiario). Por
+// isso continua sempre contra a jornada padrão, mesmo em dias de auditório:
+// generalizar os rótulos pra outra jornada exigiria saber o tipo de turno
+// no momento da leitura do OCR, antes de o dia ser marcado, sem ganho real.
 function classificarPorHorario(hora: string, posicao: number): TipoMarcacao {
   const min = horaParaMinutos(hora)
+  const j = JORNADA_PADRAO
 
-  if (min >= ENTRADA_MIN && min <= ENTRADA_MAX)           return 'entrada_manha'
-  if (min > ENTRADA_MAX && min < SAIDA_ALMOCO_MIN)        return 'saida_manha'
-  if (min >= SAIDA_ALMOCO_MIN && min <= SAIDA_ALMOCO_MAX) return 'saida_manha'
-  if (min >= RETORNO_ALMOCO_MIN && min <= RETORNO_ALMOCO_MAX) return 'entrada_tarde'
-  if (min > RETORNO_ALMOCO_MAX && min < SAIDA_NORMAL_MIN) return posicao % 2 === 0 ? 'entrada_tarde' : 'saida_tarde'
-  if (min >= SAIDA_NORMAL_MIN && min <= SAIDA_NORMAL_MAX) return 'saida_tarde'
-  if (min > SAIDA_NORMAL_MAX)                             return posicao % 2 === 0 ? 'entrada_noite' : 'saida_noite'
+  if (min >= j.entradaMin && min <= j.entradaMax)                     return 'entrada_manha'
+  if (min > j.entradaMax && min < j.saidaIntervaloMin)                return 'saida_manha'
+  if (min >= j.saidaIntervaloMin && min <= j.saidaIntervaloMax)       return 'saida_manha'
+  if (min >= j.retornoIntervaloMin && min <= j.retornoIntervaloMax)   return 'entrada_tarde'
+  if (min > j.retornoIntervaloMax && min < j.saidaFinalMin)           return posicao % 2 === 0 ? 'entrada_tarde' : 'saida_tarde'
+  if (min >= j.saidaFinalMin && min <= j.saidaFinalMax)               return 'saida_tarde'
+  if (min > j.saidaFinalMax)                                          return posicao % 2 === 0 ? 'entrada_noite' : 'saida_noite'
 
   // Zona ambígua: intervalo de almoço 12:06–13:54 → fallback posicional
   return TIPOS_ORDEM[posicao % TIPOS_ORDEM.length]
@@ -97,30 +133,30 @@ function dentroDaTolerancia(minutos: number, referencia: number): boolean {
 }
 
 // ─── Calcular banco de horas e hora extra para uma saída ─────────────────────
-// Regra:
-//   saída ≤ 18:05 → sem banco, sem extra
-//   18:06 – 20:05 → banco (máx 2h)
-//   > 20:05       → banco = 2h + hora extra pelo excedente
-function calcularBancoExtra(saida: number): { banco: number; extra: number } {
-  if (saida <= INICIO_BANCO) return { banco: 0, extra: 0 }
+// Regra (genérica pra qualquer jornada):
+//   saída ≤ saidaFinal+5min → sem banco, sem extra
+//   depois disso até +2h    → banco
+//   além de +2h             → banco no teto + hora extra pelo excedente
+function calcularBancoExtra(saida: number, jornada: Jornada): { banco: number; extra: number } {
+  if (saida <= jornada.inicioBanco) return { banco: 0, extra: 0 }
 
-  const banco = Math.min(saida - INICIO_BANCO, INICIO_EXTRA - INICIO_BANCO)  // máx 120min
-  const extra = Math.max(0, saida - INICIO_EXTRA)
+  const banco = Math.min(saida - jornada.inicioBanco, jornada.inicioExtra - jornada.inicioBanco)  // máx 120min
+  const extra = Math.max(0, saida - jornada.inicioExtra)
 
   return { banco, extra }
 }
 
-// ─── Horas a pagar (déficit dentro do expediente padrão) ──────────────────────
+// ─── Horas a pagar (déficit dentro da jornada vigente no dia) ─────────────────
 //
-// Minutos do horário habitual (08:00-12:00 e 14:00-18:00 = 480min/dia) em
-// que o usuário NÃO esteve presente: atraso, saída antecipada, ausência
-// total. Independe de qual par é "manhã" ou "tarde" — soma a sobreposição
-// de CADA par registrado com as duas janelas padrão, então funciona tanto
-// pra dias com 4 marcações quanto pra dias com só 2 (08:00→18:00 direto).
-function calcularHorasAPagarDoDia(marcacoes: number[], isDiaEspecial: boolean): number {
-  if (isDiaEspecial) return 0
+// Minutos do expediente esperado em que o usuário NÃO esteve presente:
+// atraso, saída antecipada, ausência total. Independe de qual par é "1º
+// turno" ou "2º turno" — soma a sobreposição de CADA par registrado com as
+// duas janelas da jornada, então funciona tanto pra dias com 4 marcações
+// quanto pra dias com só 2 (ex.: 08:00→18:00 direto).
+function calcularHorasAPagarDoDia(marcacoes: number[], jornada: Jornada | null): number {
+  if (!jornada) return 0
 
-  const ESPERADO = (SAIDA_ALMOCO - ENTRADA) + (SAIDA_NORMAL - RETORNO_ALMOCO)  // 480min
+  const esperado = (jornada.saidaIntervalo - jornada.entrada) + (jornada.saidaFinal - jornada.retornoIntervalo)
 
   const pares: Array<[number, number]> = []
   for (let i = 0; i + 1 < marcacoes.length; i += 2) {
@@ -129,28 +165,31 @@ function calcularHorasAPagarDoDia(marcacoes: number[], isDiaEspecial: boolean): 
 
   let presente = 0
   for (const [entradaBruta, saidaBruta] of pares) {
-    const entrada = encaixarNaTolerancia(entradaBruta)
-    const saida   = encaixarNaTolerancia(saidaBruta)
+    const entrada = encaixarNaTolerancia(entradaBruta, jornada)
+    const saida   = encaixarNaTolerancia(saidaBruta, jornada)
     if (saida <= entrada) continue
 
-    presente += Math.max(0, Math.min(saida, SAIDA_ALMOCO) - Math.max(entrada, ENTRADA))
-    presente += Math.max(0, Math.min(saida, SAIDA_NORMAL) - Math.max(entrada, RETORNO_ALMOCO))
+    presente += Math.max(0, Math.min(saida, jornada.saidaIntervalo) - Math.max(entrada, jornada.entrada))
+    presente += Math.max(0, Math.min(saida, jornada.saidaFinal) - Math.max(entrada, jornada.retornoIntervalo))
   }
 
-  presente = Math.min(presente, ESPERADO)
-  return Math.max(0, ESPERADO - presente)
+  presente = Math.min(presente, esperado)
+  return Math.max(0, esperado - presente)
 }
 
 // ─── Cálculo do resumo diário ─────────────────────────────────────────────────
 
-// `isDiaEspecial`: quando true, a jornada padrão (SAIDA_NORMAL/LIMITE_BANCO)
-// não se aplica — o dia tem um turno combinado diferente do usual, então
-// nada é contado como banco/hora-extra/intrajornada. As horas trabalhadas
-// continuam sendo somadas normalmente.
+// `tipoTurno`: qual jornada de referência vale pro dia.
+//   undefined/omitido → jornada padrão (08h-12h/14h-18h)
+//   'auditorio'       → jornada do auditório (13h-17h/19h-22h), tolerância própria
+//   'livre'           → isenção total: nada é contado como banco/extra/
+//                        intrajornada/déficit (turno combinado sem horário fixo)
+// As horas trabalhadas continuam sendo somadas normalmente em qualquer caso.
 export function calcularResumoDiario(
   records: WorkRecord[],
-  isDiaEspecial = false
+  tipoTurno?: TipoTurno
 ): Omit<DailySummary, 'id' | 'user_id'> {
+  const jornada = jornadaDoTipoTurno(tipoTurno)
   const ordenados = [...records].sort((a, b) => a.hora.localeCompare(b.hora))
   const marcacoes = ordenados.map((r) => horaParaMinutos(r.hora))
 
@@ -166,10 +205,10 @@ export function calcularResumoDiario(
       banco_horas: 0,
       hora_extra: 0,
       intrajornada: 0,
-      horas_a_pagar: calcularHorasAPagarDoDia(marcacoes, isDiaEspecial),
+      horas_a_pagar: calcularHorasAPagarDoDia(marcacoes, jornada),
       status: marcacoes.length === 1 ? 'incompleto' : 'ausente',
       marcacoes: ordenados,
-      turno_especial: isDiaEspecial,
+      tipo_turno: tipoTurno,
     }
   }
 
@@ -186,31 +225,30 @@ export function calcularResumoDiario(
     horasTrabalhadas += duracao
 
     // ── Intrajornada ──────────────────────────────────────────────────────────
-    // Tempo trabalhado dentro do intervalo de almoço = hora extra.
+    // Tempo trabalhado dentro do intervalo (almoço/jantar) = hora extra.
     //
-    // Regra: calcular a sobreposição do par com a janela "núcleo" do almoço
-    // ([12:05, 13:55] — SAIDA_ALMOCO_MAX a RETORNO_ALMOCO_MIN), não com
-    // [12:00,14:00] cru. Sair até 12:05 ou voltar a partir de 13:55 já conta
-    // como "dentro da tolerância" em todo o resto do app (classificação de
-    // tipo usa a mesma banda de ±5min) — usar os limites crus aqui criava um
-    // falso positivo: voltar do almoço 1 min mais cedo (ex. 13:59, dentro da
-    // tolerância) gerava "1 minuto de intrajornada/hora extra" sem motivo.
+    // Regra: calcular a sobreposição do par com a janela "núcleo" do
+    // intervalo (ex. [12:05, 13:55] na jornada padrão — saidaIntervaloMax a
+    // retornoIntervaloMin), não com os horários crus. Sair/voltar dentro da
+    // tolerância já conta como "no horário certo" em todo o resto do app —
+    // usar os limites crus aqui criava falso positivo (ex. voltar 1 min mais
+    // cedo gerando "1 minuto de intrajornada/hora extra" sem motivo).
     //
-    // Com apenas 2 marcações (08:00→18:00), o intervalo é considerado
-    // como almoço já descontado — não gera intrajornada.
+    // Com apenas 2 marcações (entrada→saída direto), o intervalo é
+    // considerado já descontado — não gera intrajornada.
     // Com 4+ marcações, sobreposição com a janela núcleo é intrajornada.
-    const temMarcacaoAlmoco = marcacoes.length >= 4
-    if (temMarcacaoAlmoco && !isDiaEspecial) {
-      const inicioIntra = Math.max(entrada, SAIDA_ALMOCO_MAX)
-      const fimIntra    = Math.min(saida,   RETORNO_ALMOCO_MIN)
+    const temMarcacaoIntervalo = marcacoes.length >= 4
+    if (temMarcacaoIntervalo && jornada) {
+      const inicioIntra = Math.max(entrada, jornada.saidaIntervaloMax)
+      const fimIntra    = Math.min(saida,   jornada.retornoIntervaloMin)
       if (inicioIntra < fimIntra) {
         intrajornada += fimIntra - inicioIntra
       }
     }
 
     // ── Banco e hora extra ────────────────────────────────────────────────────
-    if (!isDiaEspecial) {
-      const { banco, extra } = calcularBancoExtra(saida)
+    if (jornada) {
+      const { banco, extra } = calcularBancoExtra(saida, jornada)
       bancoHoras += banco
       horaExtra  += extra
     }
@@ -233,10 +271,10 @@ export function calcularResumoDiario(
     banco_horas: bancoHoras,
     hora_extra: horaExtra,
     intrajornada,
-    horas_a_pagar: calcularHorasAPagarDoDia(marcacoes, isDiaEspecial),
+    horas_a_pagar: calcularHorasAPagarDoDia(marcacoes, jornada),
     status: (bancoHoras > 0 || horaExtra > 0) ? 'completo' : status,
     marcacoes: ordenados,
-    turno_especial: isDiaEspecial,
+    tipo_turno: tipoTurno,
   }
 }
 
@@ -313,9 +351,16 @@ export function calcularHorarioAutorizacao(
 
 // ─── Exportar constantes para uso nos testes ─────────────────────────────────
 export const _JORNADA = {
-  ENTRADA_MIN, ENTRADA_MAX,
-  SAIDA_ALMOCO_MIN, SAIDA_ALMOCO_MAX,
-  RETORNO_ALMOCO_MIN, RETORNO_ALMOCO_MAX,
-  SAIDA_NORMAL_MIN, SAIDA_NORMAL_MAX,
-  INICIO_BANCO, INICIO_EXTRA,
+  ENTRADA_MIN: JORNADA_PADRAO.entradaMin, ENTRADA_MAX: JORNADA_PADRAO.entradaMax,
+  SAIDA_ALMOCO_MIN: JORNADA_PADRAO.saidaIntervaloMin, SAIDA_ALMOCO_MAX: JORNADA_PADRAO.saidaIntervaloMax,
+  RETORNO_ALMOCO_MIN: JORNADA_PADRAO.retornoIntervaloMin, RETORNO_ALMOCO_MAX: JORNADA_PADRAO.retornoIntervaloMax,
+  SAIDA_NORMAL_MIN: JORNADA_PADRAO.saidaFinalMin, SAIDA_NORMAL_MAX: JORNADA_PADRAO.saidaFinalMax,
+  INICIO_BANCO: JORNADA_PADRAO.inicioBanco, INICIO_EXTRA: JORNADA_PADRAO.inicioExtra,
+}
+export const _JORNADA_AUDITORIO = {
+  ENTRADA_MIN: JORNADA_AUDITORIO.entradaMin, ENTRADA_MAX: JORNADA_AUDITORIO.entradaMax,
+  SAIDA_INTERVALO_MIN: JORNADA_AUDITORIO.saidaIntervaloMin, SAIDA_INTERVALO_MAX: JORNADA_AUDITORIO.saidaIntervaloMax,
+  RETORNO_INTERVALO_MIN: JORNADA_AUDITORIO.retornoIntervaloMin, RETORNO_INTERVALO_MAX: JORNADA_AUDITORIO.retornoIntervaloMax,
+  SAIDA_FINAL_MIN: JORNADA_AUDITORIO.saidaFinalMin, SAIDA_FINAL_MAX: JORNADA_AUDITORIO.saidaFinalMax,
+  INICIO_BANCO: JORNADA_AUDITORIO.inicioBanco, INICIO_EXTRA: JORNADA_AUDITORIO.inicioExtra,
 }
