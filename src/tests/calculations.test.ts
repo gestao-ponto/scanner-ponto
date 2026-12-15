@@ -37,6 +37,23 @@ describe('atribuirTipos', () => {
       'entrada_tarde', 'saida_tarde',
     ])
   })
+
+  it('chegada atrasada (08:14, fora da zona de entrada) → ainda rotulada como entrada', () => {
+    const tipos = atribuirTipos([
+      { hora: '08:14' }, { hora: '11:58' },
+      { hora: '13:45' }, { hora: '17:56' },
+    ])
+    expect(tipos[0]).toBe('entrada_manha')
+    expect(tipos[3]).toBe('saida_tarde')
+  })
+
+  it('saída antecipada antes do almoço (zona 08:06-11:54, posição ímpar) → saida_manha', () => {
+    const tipos = atribuirTipos([
+      { hora: '08:00' }, { hora: '10:30' },
+    ])
+    expect(tipos[0]).toBe('entrada_manha')
+    expect(tipos[1]).toBe('saida_manha')
+  })
 })
 
 // ─── Tolerância de entrada ────────────────────────────────────────────────────

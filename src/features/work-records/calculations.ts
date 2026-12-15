@@ -115,7 +115,12 @@ function classificarPorHorario(hora: string, posicao: number): TipoMarcacao {
   const j = JORNADA_PADRAO
 
   if (min >= j.entradaMin && min <= j.entradaMax)                     return 'entrada_manha'
-  if (min > j.entradaMax && min < j.saidaIntervaloMin)                return 'saida_manha'
+  // Essa zona (08:06-11:54) podia ser tanto uma chegada atrasada quanto uma
+  // saída antecipada — antes retornava sempre 'saida_manha', rotulando
+  // errado qualquer atraso de entrada (ex.: chegar 08:14 virava "Saída
+  // manhã"). Usa paridade da posição, igual as outras zonas ambíguas: a
+  // 1ª marcação do dia (posição par) é sempre uma entrada.
+  if (min > j.entradaMax && min < j.saidaIntervaloMin)                return posicao % 2 === 0 ? 'entrada_manha' : 'saida_manha'
   if (min >= j.saidaIntervaloMin && min <= j.saidaIntervaloMax)       return 'saida_manha'
   if (min >= j.retornoIntervaloMin && min <= j.retornoIntervaloMax)   return 'entrada_tarde'
   if (min > j.retornoIntervaloMax && min < j.saidaFinalMin)           return posicao % 2 === 0 ? 'entrada_tarde' : 'saida_tarde'

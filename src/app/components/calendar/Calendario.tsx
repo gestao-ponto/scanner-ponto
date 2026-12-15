@@ -3,6 +3,7 @@ import { format, eachDayOfInterval, getDay, isWeekend } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { X, Clock } from 'lucide-react'
 import { useRecords } from '@/features/work-records/useRecords'
+import { atribuirTipos } from '@/features/work-records/calculations'
 import type { DailySummary, TipoTurno } from '@/types'
 import { formatDataLonga, minutosParaLabel } from '@/utils/dateUtils'
 
@@ -45,6 +46,15 @@ export function Calendario() {
   }
 
   const summarioDia = diaSelecionado ? summaryMap.get(diaSelecionado) : null
+
+  // O `tipo` salvo em cada registro é calculado no momento da marcação, com
+  // o conjunto de registros do dia que estava carregado localmente naquele
+  // instante — se estava incompleto, o rótulo fica errado pra sempre.
+  // Recalcula aqui a partir do conjunto já completo e correto do dia.
+  const tiposCorrigidos = useMemo(() => {
+    if (!summarioDia) return []
+    return atribuirTipos(summarioDia.marcacoes)
+  }, [summarioDia])
 
   return (
     <div className="p-4">
@@ -147,7 +157,7 @@ export function Calendario() {
             </p>
           ) : summarioDia ? (
             <div className="space-y-2">
-              {summarioDia.marcacoes.map((m) => (
+              {summarioDia.marcacoes.map((m, i) => (
                 <div key={m.id} className="flex items-center justify-between rounded-xl px-3 py-2"
                   style={{ background: 'var(--bg-overlay)', border: '1px solid var(--border)' }}>
                   <div>
@@ -156,16 +166,21 @@ export function Calendario() {
                       {m.hora.slice(0, 5)}
                     </span>
                     <span className="text-xs ml-2" style={{ color: 'var(--text-muted)' }}>
-                      {labelTipo(m.tipo)}
+                      {labelTipo(tiposCorrigidos[i] ?? m.tipo)}
                     </span>
                   </div>
                   <span className="badge-gray">{m.origem}</span>
                 </div>
               ))}
 
-              {(summarioDia.banco_horas > 0 || summarioDia.hora_extra > 0) && (
-                <div className="mt-2 pt-2 flex gap-4 text-xs"
+              {(summarioDia.banco_horas > 0 || summarioDia.hora_extra > 0 || summarioDia.horas_a_pagar > 0) && (
+                <div className="mt-2 pt-2 flex gap-4 text-xs flex-wrap"
                   style={{ borderTop: '1px solid var(--border)' }}>
+                  {summarioDia.horas_a_pagar > 0 && (
+                    <span style={{ color: 'var(--badge-red-text)' }}>
+                      A pagar: {minutosParaLabel(summarioDia.horas_a_pagar)}
+                    </span>
+                  )}
                   {summarioDia.banco_horas > 0 && (
                     <span style={{ color: 'var(--badge-yellow-text)' }}>
                       Banco: {minutosParaLabel(summarioDia.banco_horas)}

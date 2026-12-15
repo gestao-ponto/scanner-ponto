@@ -1,8 +1,9 @@
 import { useState, useMemo } from 'react'
 import { Trash2, Filter } from 'lucide-react'
 import { useRecords } from '@/features/work-records/useRecords'
+import { atribuirTipos } from '@/features/work-records/calculations'
 import { formatDataBR, formatDataLonga, minutosParaLabel } from '@/utils/dateUtils'
-import type { WorkRecord } from '@/types'
+import type { WorkRecord, TipoMarcacao } from '@/types'
 
 type Filtro = 'todos' | 'pendentes' | 'extras'
 
@@ -10,6 +11,30 @@ export function Registros() {
   const { records, summaries, excluirMarcacao } = useRecords()
   const [filtro, setFiltro] = useState<Filtro>('todos')
   const [busca, setBusca] = useState('')
+
+  // O campo `tipo` salvo no registro é calculado no momento da marcação,
+  // usando só os registros do dia carregados ali naquele instante — se
+  // esse conjunto estava incompleto (sync atrasado), o rótulo fica errado
+  // pra sempre. Em vez de confiar nele, recalculamos aqui a partir do
+  // conjunto COMPLETO e já correto de cada dia (sempre com o rótulo certo,
+  // sem precisar regravar nada no banco).
+  const tipoCorrigidoPorId = useMemo(() => {
+    const porDia = new Map<string, WorkRecord[]>()
+    for (const r of records) {
+      const lista = porDia.get(r.data) ?? []
+      lista.push(r)
+      porDia.set(r.data, lista)
+    }
+    const mapa = new Map<string, TipoMarcacao>()
+    porDia.forEach((recs) => {
+      const ordenados = [...recs].sort((a, b) => a.hora.localeCompare(b.hora))
+      const tipos = atribuirTipos(ordenados)
+      ordenados.forEach((r, i) => mapa.set(r.id, tipos[i]))
+    })
+    return mapa
+  }, [records])
+
+  const tipoDe = (r: WorkRecord) => tipoCorrigidoPorId.get(r.id) ?? r.tipo
 
   const diasComExtra   = useMemo(() => new Set(summaries.filter(s => s.hora_extra > 0 || s.banco_horas > 0).map(s => s.data)), [summaries])
   const diasPendentes  = useMemo(() => new Set(summaries.filter(s => s.status === 'incompleto' || s.status === 'ausente').map(s => s.data)), [summaries])
@@ -21,14 +46,14 @@ export function Registros() {
     if (busca) {
       const q = busca.toLowerCase()
       lista = lista.filter(r =>
-        formatDataBR(r.data).includes(q) || r.hora.includes(q) || labelTipo(r.tipo).toLowerCase().includes(q)
+        formatDataBR(r.data).includes(q) || r.hora.includes(q) || labelTipo(tipoDe(r)).toLowerCase().includes(q)
       )
     }
     return lista.sort((a, b) => {
       if (a.data !== b.data) return b.data.localeCompare(a.data)
       return a.hora.localeCompare(b.hora)
     })
-  }, [records, filtro, busca, diasComExtra, diasPendentes])
+  }, [records, filtro, busca, diasComExtra, diasPendentes, tipoCorrigidoPorId])
 
   // Agrupar por dia — a lista já vem ordenada por data, então basta juntar
   // itens consecutivos com a mesma data (evita repetir a data em cada linha).
@@ -107,6 +132,7 @@ export function Registros() {
                 />
                 {grupo.registros.map((record) => (
                   <RecordRow key={record.id} record={record}
+                    tipo={tipoDe(record)}
                     confirmDelete={confirmDelete === record.id}
                     onDelete={() => handleDelete(record.id)}
                     hasExtra={diasComExtra.has(record.data)} />
@@ -139,8 +165,9 @@ function DayHeader({ data, qtd, horasTrabalhadas }: {
   )
 }
 
-function RecordRow({ record, confirmDelete, onDelete, hasExtra }: {
+function RecordRow({ record, tipo, confirmDelete, onDelete, hasExtra }: {
   record: WorkRecord
+  tipo: TipoMarcacao
   confirmDelete: boolean
   onDelete: () => void
   hasExtra: boolean
@@ -157,7 +184,7 @@ function RecordRow({ record, confirmDelete, onDelete, hasExtra }: {
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
-          {labelTipo(record.tipo)}
+          {labelTipo(tipo)}
         </p>
         <div className="flex items-center gap-1.5 mt-0.5">
           <span className="badge-gray">{record.origem}</span>
