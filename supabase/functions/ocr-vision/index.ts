@@ -6,6 +6,9 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+const RATE_LIMIT = 30 // requisições
+const RATE_WINDOW_MINUTES = 60
+
 interface VisionRequest {
   image: string
 }
@@ -42,6 +45,40 @@ serve(async (req: Request) => {
         { status: 401, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
+
+    // ── Rate limit ──────────────────────────────────────────────────────────
+    const supabaseAdmin = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    )
+
+    const windowStart = new Date(Date.now() - RATE_WINDOW_MINUTES * 60 * 1000).toISOString()
+
+    const { count, error: countError } = await supabaseAdmin
+      .from('audit_logs')
+      .select('*', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .eq('acao', 'OCR_REQUEST')
+      .gte('criado_at', windowStart)
+
+    if (countError) {
+      console.error('[ocr-vision] Rate limit check error:', countError)
+    } else if ((count ?? 0) >= RATE_LIMIT) {
+      return new Response(
+        JSON.stringify({ error: `Limite de ${RATE_LIMIT} requisições por hora atingido.` }),
+        { status: 429, headers: { ...CORS, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Registrar requisição no audit_log
+    await supabaseAdmin.from('audit_logs').insert({
+      user_id: user.id,
+      acao: 'OCR_REQUEST',
+      tabela: null,
+      registro: null,
+      detalhes: null,
+    })
+    // ────────────────────────────────────────────────────────────────────────
 
     const body: VisionRequest = await req.json()
     if (!body.image) {
@@ -80,8 +117,21 @@ serve(async (req: Request) => {
     if (!visionRes.ok) {
       const errText = await visionRes.text()
       console.error('[ocr-vision] Google Vision error:', visionRes.status, errText)
+
+      // O motivo real (chave invalida, API desabilitada, cota/billing, etc.)
+      // vem no corpo da resposta do Google — sem isso, o app so mostrava
+      // "Google Vision retornou 403", obrigando a abrir os logs da Edge
+      // Function toda vez pra descobrir a causa.
+      let motivo = `Google Vision retornou ${visionRes.status}.`
+      try {
+        const corpo = JSON.parse(errText)
+        if (corpo?.error?.message) motivo = corpo.error.message
+      } catch {
+        // corpo nao era JSON — mantem a mensagem generica
+      }
+
       return new Response(
-        JSON.stringify({ error: `Google Vision retornou ${visionRes.status}.` }),
+        JSON.stringify({ error: motivo }),
         { status: 502, headers: { ...CORS, 'Content-Type': 'application/json' } }
       )
     }
