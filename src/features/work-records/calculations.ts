@@ -249,20 +249,25 @@ export function calcularResumoDiario(
     // ── Intrajornada ──────────────────────────────────────────────────────────
     // Tempo trabalhado dentro do intervalo (almoço/jantar) = hora extra.
     //
-    // Regra: calcular a sobreposição do par com a janela "núcleo" do
-    // intervalo (ex. [12:05, 13:55] na jornada padrão — saidaIntervaloMax a
-    // retornoIntervaloMin), não com os horários crus. Sair/voltar dentro da
-    // tolerância já conta como "no horário certo" em todo o resto do app —
-    // usar os limites crus aqui criava falso positivo (ex. voltar 1 min mais
-    // cedo gerando "1 minuto de intrajornada/hora extra" sem motivo).
+    // Regra: "encaixa" entrada/saída na tolerância (como calcularHorasAPagarDoDia
+    // já faz) e compara com os horários NOMINAIS do intervalo (ex. 12:00 e
+    // 14:00 na jornada padrão) — não com uma janela encolhida em 5min de
+    // cada lado. Sair/voltar DENTRO da tolerância conta como "no horário
+    // certo" (zero intrajornada), mas qualquer desvio MAIOR que a
+    // tolerância conta por inteiro, não desconta o desvio menos 5min.
+    // Ex.: voltar às 18:40 de um intervalo até 19:00 são 20min de
+    // intrajornada, não 15 — a tolerância é uma banda de perdão, não um
+    // deslocamento geral da régua.
     //
     // Com apenas 2 marcações (entrada→saída direto), o intervalo é
     // considerado já descontado — não gera intrajornada.
-    // Com 4+ marcações, sobreposição com a janela núcleo é intrajornada.
+    // Com 4+ marcações, sobreposição com a janela nominal é intrajornada.
     const temMarcacaoIntervalo = marcacoes.length >= 4
     if (temMarcacaoIntervalo && jornada) {
-      const inicioIntra = Math.max(entrada, jornada.saidaIntervaloMax)
-      const fimIntra    = Math.min(saida,   jornada.retornoIntervaloMin)
+      const entradaEncaixada = encaixarNaTolerancia(entrada, jornada)
+      const saidaEncaixada   = encaixarNaTolerancia(saida, jornada)
+      const inicioIntra = Math.max(entradaEncaixada, jornada.saidaIntervalo)
+      const fimIntra    = Math.min(saidaEncaixada,   jornada.retornoIntervalo)
       if (inicioIntra < fimIntra) {
         intrajornada += fimIntra - inicioIntra
       }

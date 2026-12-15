@@ -194,6 +194,16 @@ describe('Turno especial — auditório (13h-17h e 19h-22h)', () => {
     )
     expect(r1.horas_a_pagar).toBe(30)
   })
+
+  it('voltou do intervalo às 18:40 (20min antes de 19h) → 20min de intrajornada/extra, não 15', () => {
+    const r1 = calcularResumoDiario(
+      [r('13:00', 1), r('17:00', 2), r('18:40', 3), r('21:55', 4)],
+      'auditorio'
+    )
+    expect(r1.intrajornada).toBe(20)
+    expect(r1.hora_extra).toBe(20)
+    expect(r1.banco_horas).toBe(0)
+  })
 })
 
 // ─── Feriado / Atestado ─────────────────────────────────────────────────────────
@@ -256,18 +266,19 @@ describe('Hora extra (após 20:05)', () => {
 // ─── Intrajornada ─────────────────────────────────────────────────────────────
 
 describe('Intrajornada (12:00 – 14:00 = hora extra)', () => {
-  it('marcações 08:00→12:15 e 13:20→18:00 → 45min de intrajornada (janela núcleo 12:05-13:55)', () => {
-    // A sobreposição é calculada contra a janela "núcleo" [12:05,13:55]
-    // (tolerância de ±5min já aplicada), não contra [12:00,14:00] cru.
-    // Par1: 08:00→12:15 — sobreposição com [12:05-13:55] = 10min
-    // Par2: 13:20→18:00 — sobreposição com [12:05-13:55] = 35min
-    // Total intrajornada = 45min
+  it('marcações 08:00→12:15 e 13:20→18:00 → 55min de intrajornada (desvio integral, fora da tolerância)', () => {
+    // A tolerância só perdoa desvios DENTRO da banda de 5min — fora dela, o
+    // desvio conta por inteiro contra o horário nominal [12:00,14:00], não
+    // contra uma janela encolhida em 5min de cada lado.
+    // Par1: 08:00→12:15 — sobreposição com [12:00-14:00] = 15min
+    // Par2: 13:20→18:00 — sobreposição com [12:00-14:00] = 40min
+    // Total intrajornada = 55min
     const r1 = calcularResumoDiario([
       r('08:00', 1), r('12:15', 2),
       r('13:20', 3), r('18:00', 4),
     ])
-    expect(r1.intrajornada).toBe(45)
-    expect(r1.hora_extra).toBe(45)
+    expect(r1.intrajornada).toBe(55)
+    expect(r1.hora_extra).toBe(55)
   })
 
   it('retorno do almoço 1min antes do horário (13:59, dentro da tolerância) → sem intrajornada', () => {
